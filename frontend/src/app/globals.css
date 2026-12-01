@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --sand-50: #FAF6EE;
+  --sand: #F3EDE2;
+  --sand-200: #E6DCCB;
+  --espresso: #2A1A14;
+  --espresso-700: #4A372D;
+  --espresso-300: #9A8578;
+  --flare: #D93A25;
+  --flare-600: #B92E1B;
+}
+
+html,
+body {
+  background-color: var(--sand);
+  color: var(--espresso);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: Georgia, "Times New Roman", Times, serif;
+}
