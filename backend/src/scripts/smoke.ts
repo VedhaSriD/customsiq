@@ -32,9 +32,24 @@ interface DocumentDto {
   lineItems: LineItemDto[];
 }
 
+interface ClassifyAllDto {
+  document: DocumentDto;
+  classifiedCount: number;
+  failed: Array<{ itemId: string; error: string }>;
+}
+
 function logResult(step: string, passed: boolean, detail?: string): void {
   const tag = passed ? 'PASS' : 'FAIL';
   console.log(`[${tag}] ${step}${detail ? ` - ${detail}` : ''}`);
+}
+
+// Classify-all returns { document, classifiedCount, failed }.
+// Older builds returned the document itself, so accept both shapes.
+function extractDocument(payload: ClassifyAllDto | DocumentDto): DocumentDto {
+  if ('document' in payload && payload.document) {
+    return payload.document;
+  }
+  return payload as DocumentDto;
 }
 
 async function runSmoke(): Promise<void> {
@@ -123,7 +138,7 @@ async function runSmoke(): Promise<void> {
     documentId = upload.body.data._id;
 
     // 4. Classify-all
-    const classifyAll = await requestJson<DocumentDto>(
+    const classifyAll = await requestJson<ClassifyAllDto | DocumentDto>(
       `/documents/${documentId}/classify-all`,
       {
         method: 'POST',
@@ -134,13 +149,22 @@ async function runSmoke(): Promise<void> {
       classifyAll.status === 200 &&
       classifyAll.body.success &&
       Boolean(classifyAll.body.data);
-    logResult('4. Classify all line items', classifyAllOk, `status=${classifyAll.status}`);
+    let classifyDetail = `status=${classifyAll.status}`;
+    if (classifyAll.body.data && 'classifiedCount' in classifyAll.body.data) {
+      classifyDetail += `, classified=${classifyAll.body.data.classifiedCount}, failed=${classifyAll.body.data.failed.length}`;
+    }
+    logResult('4. Classify all line items', classifyAllOk, classifyDetail);
     if (!classifyAllOk || !classifyAll.body.data) {
       failed = true;
       process.exit(1);
     }
 
-    const items = classifyAll.body.data.lineItems;
+    const classifiedDoc = extractDocument(classifyAll.body.data);
+    const items = classifiedDoc.lineItems;
+    if (!Array.isArray(items) || items.length === 0) {
+      logResult('4b. Classified document has line items', false, 'No line items in response');
+      process.exit(1);
+    }
 
     // 5. Approve first item with suggested code
     const firstItem = items[0];
