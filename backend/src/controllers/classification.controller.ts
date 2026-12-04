@@ -34,11 +34,11 @@ export const classifyAllItems = asyncHandler(async (req: Request, res: Response)
     throw new ApiError(401, 'UNAUTHORIZED', 'Not authenticated');
   }
 
-  const updatedDoc = await classifyAllDocumentItems(req.user._id, req.params.id);
+  const result = await classifyAllDocumentItems(req.user._id, req.params.id);
 
   res.json({
     success: true,
-    data: updatedDoc,
+    data: result,
   });
 });
 

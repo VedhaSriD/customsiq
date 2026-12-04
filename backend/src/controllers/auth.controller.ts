@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import { User } from '../models/User.model';
 import { ApiError } from '../utils/ApiError';
 import { asyncHandler } from '../utils/asyncHandler';
+import { verifyInviteCode } from '../utils/invite';
 
 const BCRYPT_COST = 12;
 
@@ -14,12 +15,30 @@ function signAccessToken(userId: string, role: 'user' | 'admin'): string {
   });
 }
 
+export const authConfig = asyncHandler(async (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    data: {
+      inviteRequired: Boolean(env.INVITE_CODE),
+    },
+  });
+});
+
 export const register = asyncHandler(async (req: Request, res: Response) => {
-  const { name, email, password } = req.body as {
+  const { name, email, password, inviteCode } = req.body as {
     name: string;
     email: string;
     password: string;
+    inviteCode?: string;
   };
+
+  if (env.INVITE_CODE && !verifyInviteCode(env.INVITE_CODE, inviteCode)) {
+    throw new ApiError(
+      403,
+      'INVITE_REQUIRED',
+      'A valid invite code is required to register'
+    );
+  }
 
   const existing = await User.findOne({ email }).select('_id').lean();
   if (existing) {

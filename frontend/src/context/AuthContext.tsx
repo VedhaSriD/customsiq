@@ -19,7 +19,12 @@ interface AuthContextValue {
   user: UserDto | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (
+    name: string,
+    email: string,
+    password: string,
+    inviteCode?: string
+  ) => Promise<void>;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -60,8 +65,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (name: string, email: string, password: string) => {
-      const res = await api.register({ name, email, password });
+    async (
+      name: string,
+      email: string,
+      password: string,
+      inviteCode?: string
+    ) => {
+      const res = await api.register({
+        name,
+        email,
+        password,
+        ...(inviteCode ? { inviteCode } : {}),
+      });
       setStoredToken(res.token);
       setUser(res.user);
     },

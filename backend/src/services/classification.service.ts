@@ -35,6 +35,8 @@ export function recomputeDocumentStatus(doc: IDocument): DocumentStatus {
   return hasClassifiedOrApproved ? 'classified' : 'extracted';
 }
 
+export const LLM_CONCURRENCY = 2;
+
 export async function runWithConcurrency<T, R>(
   items: T[],
   limit: number,
@@ -227,10 +229,16 @@ export async function classifyDocumentItem(
   return item;
 }
 
+export interface ClassifyAllResult {
+  document: IDocument;
+  classifiedCount: number;
+  failed: Array<{ itemId: string; error: string }>;
+}
+
 export async function classifyAllDocumentItems(
   userId: Types.ObjectId | string,
   documentId: string
-): Promise<IDocument> {
+): Promise<ClassifyAllResult> {
   const doc = await DocumentModel.findOne({ _id: documentId, owner: userId });
   if (!doc) {
     throw new ApiError(404, 'DOCUMENT_NOT_FOUND', 'Document not found');
@@ -240,24 +248,49 @@ export async function classifyAllDocumentItems(
     (item) => item.classification.status !== 'approved'
   );
 
-  const classifiedResults = await runWithConcurrency(
+  if (pendingItems.length === 0) {
+    return {
+      document: doc,
+      classifiedCount: 0,
+      failed: [],
+    };
+  }
+
+  const outcomes = await runWithConcurrency(
     pendingItems,
-    3,
+    LLM_CONCURRENCY,
     async (item) => {
-      const result = await classifySku({
-        userId,
-        documentId: doc._id,
-        itemId: item._id,
-        description: item.description,
-        material: item.material,
-        use: item.use,
-        additionalInfo: item.classification.additionalInfo,
-      });
-      return { itemId: item._id, result };
+      try {
+        const result = await classifySku({
+          userId,
+          documentId: doc._id,
+          itemId: item._id,
+          description: item.description,
+          material: item.material,
+          use: item.use,
+          additionalInfo: item.classification.additionalInfo,
+        });
+        return { ok: true as const, itemId: item._id, result };
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Classification failed';
+        return {
+          ok: false as const,
+          itemId: item._id.toString(),
+          error: message,
+        };
+      }
     }
   );
 
-  for (const entry of classifiedResults) {
+  const succeeded = outcomes.filter(
+    (entry): entry is Extract<typeof entry, { ok: true }> => entry.ok
+  );
+  const failed = outcomes
+    .filter((entry): entry is Extract<typeof entry, { ok: false }> => !entry.ok)
+    .map((entry) => ({ itemId: entry.itemId, error: entry.error }));
+
+  for (const entry of succeeded) {
     const item = doc.lineItems.id(entry.itemId.toString());
     if (!item) continue;
     applyClassificationResultToItem(
@@ -267,26 +300,32 @@ export async function classifyAllDocumentItems(
     );
   }
 
-  doc.status = recomputeDocumentStatus(doc);
-  await doc.save();
+  if (succeeded.length > 0) {
+    doc.status = recomputeDocumentStatus(doc);
+    await doc.save();
 
-  await Promise.all(
-    classifiedResults.map((entry) =>
-      logAudit({
-        document: doc._id,
-        user: userId,
-        action: 'ITEM_CLASSIFIED',
-        itemId: entry.itemId,
-        meta: {
-          status: entry.result.status,
-          candidateCount: entry.result.candidates.length,
-          cacheHit: entry.result.cacheHit,
-        },
-      })
-    )
-  );
+    await Promise.all(
+      succeeded.map((entry) =>
+        logAudit({
+          document: doc._id,
+          user: userId,
+          action: 'ITEM_CLASSIFIED',
+          itemId: entry.itemId,
+          meta: {
+            status: entry.result.status,
+            candidateCount: entry.result.candidates.length,
+            cacheHit: entry.result.cacheHit,
+          },
+        })
+      )
+    );
+  }
 
-  return doc;
+  return {
+    document: doc,
+    classifiedCount: succeeded.length,
+    failed,
+  };
 }
 
 export async function approveDocumentItem(

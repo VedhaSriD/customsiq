@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import Papa from 'papaparse';
 import { ICandidate } from '../models/Document.model';
 import { ApiError } from '../utils/ApiError';
-import { classifySku, runWithConcurrency } from './classification.service';
+import { LLM_CONCURRENCY, classifySku, runWithConcurrency } from './classification.service';
 
 export interface ParsedBatchRow {
   sku: string;
@@ -83,7 +83,7 @@ export async function classifyBatchCsv(
 ): Promise<{ rows: BatchRowResult[] }> {
   const rows = parseBatchCsv(csvBuffer.toString('utf8'));
 
-  const results = await runWithConcurrency(rows, 3, async (row) => {
+  const results = await runWithConcurrency(rows, LLM_CONCURRENCY, async (row) => {
     if (!row.sku || !row.description) {
       return {
         sku: row.sku || '(missing)',

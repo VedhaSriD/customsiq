@@ -57,10 +57,10 @@ export function Sidebar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flare ${
+                className={`flex items-center gap-3 rounded-lg border-l-4 px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flare ${
                   active
-                    ? 'border-l-4 border-flare bg-espresso-700 text-sand-50'
-                    : 'text-sand hover:bg-espresso-700/70'
+                    ? 'border-flare bg-espresso-700 text-sand-50'
+                    : 'border-transparent text-sand hover:bg-espresso-700/70'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />

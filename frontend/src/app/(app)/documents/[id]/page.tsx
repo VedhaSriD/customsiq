@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { api, ApiClientError } from '@/lib/api';
+import { formatMoney } from '@/lib/format';
+import { computeTotalsSummary } from '@/lib/totals';
 import {
   ApprovalSource,
   AuditLogDto,
@@ -212,10 +214,18 @@ export default function DocumentDetailPage() {
     setError(null);
     setStatusMessage('Classifying all unapproved line items...');
     try {
-      const updated = await api.classifyAll(documentId);
-      applyDocumentState(updated);
+      const res = await api.classifyAll(documentId);
+      applyDocumentState(res.document);
       await refreshAudits();
-      setStatusMessage('Batch line classification complete.');
+      if (res.classifiedCount === 0 && res.failed.length === 0) {
+        setStatusMessage('All items are already approved.');
+      } else if (res.failed.length > 0) {
+        setStatusMessage(
+          `${res.classifiedCount} items classified, ${res.failed.length} failed: ${res.failed[0].error}`
+        );
+      } else {
+        setStatusMessage('Batch line classification complete.');
+      }
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -412,6 +422,30 @@ export default function DocumentDetailPage() {
           setHasUnsavedChanges(true);
         }}
       />
+
+      {(() => {
+        const { lineItemsTotal, totalsMismatch } = computeTotalsSummary(
+          rowsDraft,
+          headerDraft.declaredTotalValue
+        );
+        if (!totalsMismatch) return null;
+        return (
+          <div
+            role="alert"
+            className="rounded-lg border-2 border-flare bg-sand-50 px-4 py-3 text-sm font-medium text-espresso"
+          >
+            Line items total{' '}
+            <span className="font-mono font-bold">
+              {formatMoney(lineItemsTotal, headerDraft.currency)}
+            </span>{' '}
+            does not match declared total{' '}
+            <span className="font-mono font-bold">
+              {formatMoney(headerDraft.declaredTotalValue, headerDraft.currency)}
+            </span>
+            . Review before exporting.
+          </div>
+        );
+      })()}
 
       <LineItemsTable
         rows={rowsDraft}

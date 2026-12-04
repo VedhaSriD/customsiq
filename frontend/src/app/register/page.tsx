@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/context/AuthContext';
-import { ApiClientError } from '@/lib/api';
+import { api, ApiClientError } from '@/lib/api';
 
 export default function RegisterPage() {
   const { user, loading: authLoading, register } = useAuth();
@@ -16,13 +16,31 @@ export default function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteRequired, setInviteRequired] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{
     name?: string;
     email?: string;
     password?: string;
+    inviteCode?: string;
   }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .authConfig()
+      .then((cfg) => {
+        if (active) setInviteRequired(cfg.inviteRequired);
+      })
+      .catch(() => {
+        // Default to false if config endpoint is unreachable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -33,7 +51,12 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    const errors: { name?: string; email?: string; password?: string } = {};
+    const errors: {
+      name?: string;
+      email?: string;
+      password?: string;
+      inviteCode?: string;
+    } = {};
 
     if (!name.trim()) {
       errors.name = 'Full name is required.';
@@ -44,13 +67,21 @@ export default function RegisterPage() {
     if (password.length < 8) {
       errors.password = 'Password must be at least 8 characters.';
     }
+    if (inviteRequired && !inviteCode.trim()) {
+      errors.inviteCode = 'Invite code is required.';
+    }
 
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
     setSubmitting(true);
     try {
-      await register(name.trim(), email.trim(), password);
+      await register(
+        name.trim(),
+        email.trim(),
+        password,
+        inviteRequired ? inviteCode.trim() : undefined
+      );
       router.replace('/dashboard');
     } catch (err) {
       if (err instanceof ApiClientError) {
@@ -93,6 +124,17 @@ export default function RegisterPage() {
             error={fieldErrors.name}
             placeholder="Aarav Mehta"
           />
+          {inviteRequired && (
+            <Input
+              label="Invite code"
+              type="text"
+              autoComplete="off"
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value)}
+              error={fieldErrors.inviteCode}
+              placeholder="Enter your invite code"
+            />
+          )}
 
           <Input
             label="Email"

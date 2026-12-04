@@ -3,6 +3,7 @@
 import React from 'react';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
+import { formatMoney } from '@/lib/format';
 import { InvoiceHeaderDto } from '@/lib/types';
 
 interface InvoiceHeaderFormProps {
@@ -64,25 +65,33 @@ export function InvoiceHeaderForm({
           onChange={(e) => updateStr('importerName', e.target.value)}
           placeholder="Importer legal name"
         />
-        <Input
-          label="Declared Total Value"
-          type="number"
-          step="any"
-          value={
-            header.declaredTotalValue === null ||
-            header.declaredTotalValue === undefined
-              ? ''
-              : String(header.declaredTotalValue)
-          }
-          onChange={(e) => {
-            const raw = e.target.value;
-            onChange({
-              ...header,
-              declaredTotalValue: raw === '' ? null : Number(raw),
-            });
-          }}
-          placeholder="0.00"
-        />
+        <div>
+          <Input
+            label="Declared Total Value"
+            type="number"
+            step="any"
+            value={
+              header.declaredTotalValue === null ||
+              header.declaredTotalValue === undefined
+                ? ''
+                : String(header.declaredTotalValue)
+            }
+            onChange={(e) => {
+              const raw = e.target.value;
+              onChange({
+                ...header,
+                declaredTotalValue: raw === '' ? null : Number(raw),
+              });
+            }}
+            placeholder="0.00"
+          />
+          {header.declaredTotalValue !== null &&
+            header.declaredTotalValue !== undefined && (
+              <p className="mt-1 text-xs text-espresso-700">
+                Formatted: {formatMoney(header.declaredTotalValue, header.currency)}
+              </p>
+            )}
+        </div>
       </div>
     </Card>
   );

@@ -16,6 +16,8 @@ export interface PreDeclarationDraftPayload {
     email: string;
   };
   header: IDocument['header'];
+  lineItemsTotal: number;
+  totalsMismatch: boolean;
   lineItems: Array<{
     description: string;
     quantity: number | null;
@@ -35,10 +37,43 @@ const DRAFT_DISCLAIMER =
   'Decision support only. This pre-declaration draft is NOT a customs filing. ' +
   'The importer/exporter remains legally responsible for verifying and declaring accurate HS/ITC-HS codes.';
 
+export function computeTotalsSummary(
+  lineItems: Array<{
+    totalValue: number | null;
+    quantity: number | null;
+    unitPrice: number | null;
+  }>,
+  declaredTotalValue: number | null
+): { lineItemsTotal: number; totalsMismatch: boolean } {
+  let sum = 0;
+  for (const item of lineItems) {
+    if (typeof item.totalValue === 'number' && Number.isFinite(item.totalValue)) {
+      sum += item.totalValue;
+    } else if (
+      typeof item.quantity === 'number' &&
+      Number.isFinite(item.quantity) &&
+      typeof item.unitPrice === 'number' &&
+      Number.isFinite(item.unitPrice)
+    ) {
+      sum += item.quantity * item.unitPrice;
+    }
+  }
+  const lineItemsTotal = Math.round(sum * 100) / 100;
+  const totalsMismatch =
+    typeof declaredTotalValue === 'number' &&
+    Number.isFinite(declaredTotalValue) &&
+    Math.round(Math.abs(declaredTotalValue - lineItemsTotal) * 100) / 100 > 0.01;
+  return { lineItemsTotal, totalsMismatch };
+}
+
 function buildDraftPayload(
   doc: IDocument,
   user: AuthenticatedUser
 ): PreDeclarationDraftPayload {
+  const { lineItemsTotal, totalsMismatch } = computeTotalsSummary(
+    doc.lineItems,
+    doc.header.declaredTotalValue
+  );
   return {
     title: DRAFT_TITLE,
     disclaimer: DRAFT_DISCLAIMER,
@@ -50,6 +85,8 @@ function buildDraftPayload(
       email: user.email,
     },
     header: doc.header,
+    lineItemsTotal,
+    totalsMismatch,
     lineItems: doc.lineItems.map((item) => ({
       description: item.description,
       quantity: item.quantity,
@@ -109,8 +146,25 @@ function renderPdfBuffer(payload: PreDeclarationDraftPayload): Promise<Buffer> {
           h.declaredTotalValue !== null && h.declaredTotalValue !== undefined
             ? String(h.declaredTotalValue)
             : '-'
-        }`
-      )
+        }   Line Items Total: ${payload.lineItemsTotal.toFixed(2)}`
+      );
+
+    if (payload.totalsMismatch) {
+      pdf
+        .font('Helvetica-Bold')
+        .fontSize(8.5)
+        .fillColor('#B92E1B')
+        .text(
+          `Notice: Line items total (${payload.lineItemsTotal.toFixed(
+            2
+          )}) does not match declared total (${h.declaredTotalValue}).`
+        )
+        .fillColor('#000000');
+    }
+
+    pdf
+      .font('Helvetica')
+      .fontSize(9)
       .text(`Exporter: ${h.exporterName ?? '-'}`)
       .text(`Importer: ${h.importerName ?? '-'}`);
 
@@ -119,7 +173,25 @@ function renderPdfBuffer(payload: PreDeclarationDraftPayload): Promise<Buffer> {
     pdf.moveDown(0.3);
 
     const startX = 40;
+    const cellPad = 6;
     const colWidths = [155, 42, 35, 55, 55, 48, 65, 60];
+    const colAligns: Array<'left' | 'right'> = [
+      'left',
+      'right',
+      'left',
+      'right',
+      'right',
+      'left',
+      'left',
+      'left',
+    ];
+    const colXs: number[] = [];
+    let runningX = startX;
+    for (const w of colWidths) {
+      colXs.push(runningX);
+      runningX += w;
+    }
+
     const headers = [
       'Description',
       'Qty',
@@ -131,64 +203,68 @@ function renderPdfBuffer(payload: PreDeclarationDraftPayload): Promise<Buffer> {
       'Source',
     ];
 
+    const measureRowHeight = (cells: string[], isHeader: boolean): number => {
+      pdf.font(isHeader ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
+      let maxHeight = 12 + cellPad * 2;
+      cells.forEach((cell, idx) => {
+        const innerWidth = Math.max(10, colWidths[idx] - cellPad * 2);
+        const hCell = pdf.heightOfString(cell, { width: innerWidth });
+        if (hCell + cellPad * 2 > maxHeight) {
+          maxHeight = hCell + cellPad * 2;
+        }
+      });
+      return maxHeight;
+    };
+
     const drawRow = (
       cells: string[],
       yPos: number,
-      isHeader: boolean
+      isHeader: boolean,
+      rowHeight: number
     ): number => {
       pdf.font(isHeader ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
-      let maxHeight = 14;
       cells.forEach((cell, idx) => {
-        const hCell = pdf.heightOfString(cell, {
-          width: colWidths[idx] - 4,
+        const innerWidth = Math.max(10, colWidths[idx] - cellPad * 2);
+        pdf.text(cell, colXs[idx] + cellPad, yPos + cellPad, {
+          width: innerWidth,
+          align: colAligns[idx],
         });
-        if (hCell + 6 > maxHeight) {
-          maxHeight = hCell + 6;
-        }
-      });
-
-      let xPos = startX;
-      cells.forEach((cell, idx) => {
-        pdf.text(cell, xPos + 2, yPos + 3, {
-          width: colWidths[idx] - 4,
-        });
-        xPos += colWidths[idx];
       });
 
       pdf
-        .moveTo(startX, yPos + maxHeight)
-        .lineTo(startX + colWidths.reduce((a, b) => a + b, 0), yPos + maxHeight)
+        .moveTo(startX, yPos + rowHeight)
+        .lineTo(startX + colWidths.reduce((a, b) => a + b, 0), yPos + rowHeight)
         .strokeColor('#CCCCCC')
         .lineWidth(0.5)
         .stroke();
 
-      return yPos + maxHeight;
+      return yPos + rowHeight;
     };
 
     let y = pdf.y;
-    y = drawRow(headers, y, true);
+    const headerHeight = measureRowHeight(headers, true);
+    y = drawRow(headers, y, true, headerHeight);
 
     for (const item of payload.lineItems) {
-      if (y > 740) {
+      const rowCells = [
+        item.description,
+        item.quantity !== null ? String(item.quantity) : '-',
+        item.unit ?? '-',
+        item.unitPrice !== null ? String(item.unitPrice) : '-',
+        item.totalValue !== null ? String(item.totalValue) : '-',
+        item.countryOfOrigin ?? '-',
+        item.approvedCode ?? '-',
+        item.approvedSource ?? '-',
+      ];
+      const rowHeight = measureRowHeight(rowCells, false);
+
+      if (y + rowHeight > 760) {
         pdf.addPage();
         y = 40;
-        y = drawRow(headers, y, true);
+        y = drawRow(headers, y, true, headerHeight);
       }
 
-      y = drawRow(
-        [
-          item.description,
-          item.quantity !== null ? String(item.quantity) : '-',
-          item.unit ?? '-',
-          item.unitPrice !== null ? String(item.unitPrice) : '-',
-          item.totalValue !== null ? String(item.totalValue) : '-',
-          item.countryOfOrigin ?? '-',
-          item.approvedCode ?? '-',
-          item.approvedSource ?? '-',
-        ],
-        y,
-        false
-      );
+      y = drawRow(rowCells, y, false, rowHeight);
     }
 
     pdf.moveDown(1.2);

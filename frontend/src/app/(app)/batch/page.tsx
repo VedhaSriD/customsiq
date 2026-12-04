@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
 import { ConfidenceBadge, StatusBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -15,9 +15,72 @@ function escapeCsvCell(value: string): string {
   return value;
 }
 
+interface UploadedBatchInput {
+  sku: string;
+  description: string;
+  material: string;
+  use: string;
+}
+
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function extractUploadedInputs(csvText: string): Map<string, UploadedBatchInput> {
+  const map = new Map<string, UploadedBatchInput>();
+  const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) return map;
+
+  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const skuIdx = headers.indexOf('sku');
+  const descIdx = headers.indexOf('description');
+  const matIdx = headers.indexOf('material');
+  const useIdx = headers.indexOf('use');
+
+  for (let i = 1; i < lines.length; i++) {
+    const cells = parseCsvLine(lines[i]);
+    const sku = skuIdx >= 0 ? cells[skuIdx] ?? '' : '';
+    if (!sku) continue;
+    map.set(sku, {
+      sku,
+      description: descIdx >= 0 ? cells[descIdx] ?? '' : '',
+      material: matIdx >= 0 ? cells[matIdx] ?? '' : '',
+      use: useIdx >= 0 ? cells[useIdx] ?? '' : '',
+    });
+  }
+  return map;
+}
+
 export default function BatchPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [rows, setRows] = useState<BatchRowResultDto[]>([]);
+  const [uploadedInputs, setUploadedInputs] = useState<
+    Map<string, UploadedBatchInput>
+  >(new Map());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -86,6 +149,8 @@ export default function BatchPage() {
     setSubmitting(true);
     setError(null);
     try {
+      const csvText = await selectedFile.text();
+      setUploadedInputs(extractUploadedInputs(csvText));
       const result = await api.classifyBatch(selectedFile);
       setRows(result.rows);
     } catch (err) {
@@ -93,6 +158,44 @@ export default function BatchPage() {
         err instanceof ApiClientError
           ? err.message
           : 'Batch classification failed'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const failedRows = rows.filter((r) => r.status === 'error');
+
+  const handleRetryFailed = async () => {
+    if (failedRows.length === 0 || submitting) return;
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const header = 'sku,description,material,use';
+      const lines = failedRows.map((r) => {
+        const orig = uploadedInputs.get(r.sku);
+        return [
+          escapeCsvCell(orig?.sku ?? r.sku),
+          escapeCsvCell(orig?.description ?? r.description),
+          escapeCsvCell(orig?.material ?? ''),
+          escapeCsvCell(orig?.use ?? ''),
+        ].join(',');
+      });
+      const retryCsv = [header, ...lines].join('\n');
+      const retryFile = new File([retryCsv], 'retry_failed.csv', {
+        type: 'text/csv;charset=utf-8',
+      });
+      const result = await api.classifyBatch(retryFile);
+      const retriedBySku = new Map(result.rows.map((r) => [r.sku, r]));
+      setRows((prev) =>
+        prev.map((row) => retriedBySku.get(row.sku) ?? row)
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Retry failed'
       );
     } finally {
       setSubmitting(false);
@@ -172,14 +275,27 @@ export default function BatchPage() {
               </h2>
             </div>
 
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleDownloadResults}
-            >
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Download results CSV
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {failedRows.length > 0 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleRetryFailed()}
+                  disabled={submitting}
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  Retry failed rows
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleDownloadResults}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download results CSV
+              </Button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">

@@ -197,7 +197,15 @@ async function downloadBlob(
 }
 
 export const api = {
-  register(input: { name: string; email: string; password: string }) {
+  authConfig() {
+    return request<{ inviteRequired: boolean }>('/auth/config');
+  },
+  register(input: {
+    name: string;
+    email: string;
+    password: string;
+    inviteCode?: string;
+  }) {
     return request<AuthResponse>('/auth/register', {
       method: 'POST',
       body: input,
@@ -255,7 +263,11 @@ export const api = {
     );
   },
   classifyAll(id: string) {
-    return request<DocumentDto>(
+    return request<{
+      document: DocumentDto;
+      classifiedCount: number;
+      failed: Array<{ itemId: string; error: string }>;
+    }>(
       `/documents/${encodeURIComponent(id)}/classify-all`,
       { method: 'POST' }
     );
