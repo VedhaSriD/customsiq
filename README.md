@@ -109,8 +109,10 @@ Open `http://localhost:3000` in your browser.
 | `GEMINI_API_KEY` | *(empty)* | Required only when `LLM_PROVIDER=gemini` |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID (verify current model name in Google AI Studio) |
 | `GEMINI_FALLBACK_MODEL` | `""` | Optional fallback Gemini model ID on 404/429/5xx |
+| `GEMINI_INLINE_MAX_MB` | `14` | Max inline file size in MB for Gemini invoice extraction |
+| `GEMINI_EXTRACTION_TIMEOUT_MS` | `120000` | Per-attempt timeout in ms for Gemini invoice extraction |
 | `INVITE_CODE` | `""` | Optional invite code required for `POST /api/auth/register` |
-| `MAX_UPLOAD_MB` | `5` | Max commercial invoice upload size in MB |
+| `MAX_UPLOAD_MB` | `15` | Max commercial invoice upload size in MB (match `NEXT_PUBLIC_MAX_UPLOAD_MB` on frontend; frontend check is browser-only) |
 | `PRICE_PER_SKU_USD` | `2.50` | Metered price per classified SKU in USD |
 | `TARIFF_CSV_PATH` | `data/tariff/itc_hs_SAMPLE.csv` | Path (relative to `backend/`) to tariff CSV for seeding |
 

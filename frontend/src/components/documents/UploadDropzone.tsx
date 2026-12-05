@@ -10,7 +10,11 @@ const ALLOWED_TYPES = new Set([
   'image/jpeg',
 ]);
 
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_UPLOAD_MB = (() => {
+  const parsed = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 15;
+})();
+const MAX_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 
 interface UploadDropzoneProps {
   onFileSelected: (file: File) => void;
@@ -42,7 +46,7 @@ export function UploadDropzone({
     }
 
     if (file.size > MAX_BYTES) {
-      setClientError('File exceeds the 5 MB size limit.');
+      setClientError(`File exceeds the ${MAX_UPLOAD_MB} MB size limit.`);
       return;
     }
 
@@ -69,7 +73,7 @@ export function UploadDropzone({
       <div
         role="button"
         tabIndex={uploading ? -1 : 0}
-        aria-label="Upload commercial invoice file (PDF, PNG, or JPG up to 5 MB)"
+        aria-label={`Upload commercial invoice file (PDF, PNG, or JPG up to ${MAX_UPLOAD_MB} MB)`}
         aria-disabled={uploading}
         onClick={openFilePicker}
         onKeyDown={handleKeyDown}
@@ -121,7 +125,7 @@ export function UploadDropzone({
               Drag and drop your commercial invoice here, or click to browse
             </p>
             <p className="mt-1 text-xs text-espresso-700">
-              Accepted formats: PDF, PNG, JPG (max 5 MB)
+              Accepted formats: PDF, PNG, JPG (max {MAX_UPLOAD_MB} MB)
             </p>
           </>
         )}

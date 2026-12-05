@@ -17,8 +17,10 @@ const envSchema = z
     GEMINI_API_KEY: z.string().optional().default(''),
     GEMINI_MODEL: z.string().trim().min(1, 'GEMINI_MODEL is required'),
     GEMINI_FALLBACK_MODEL: z.string().trim().optional().default(''),
+    GEMINI_INLINE_MAX_MB: z.coerce.number().positive().default(14),
+    GEMINI_EXTRACTION_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
     INVITE_CODE: z.string().trim().optional().default(''),
-    MAX_UPLOAD_MB: z.coerce.number().positive().max(50),
+    MAX_UPLOAD_MB: z.coerce.number().positive().max(50).default(15),
     PRICE_PER_SKU_USD: z.coerce.number().nonnegative(),
     TARIFF_CSV_PATH: z.string().trim().min(1, 'TARIFF_CSV_PATH is required'),
   })

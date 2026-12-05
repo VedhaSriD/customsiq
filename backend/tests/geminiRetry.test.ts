@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GeminiProvider } from '../src/services/llm/gemini.provider';
+import { GeminiProvider, isOverInlineLimit } from '../src/services/llm/gemini.provider';
 
 function makeJsonResponse(status: number, body: unknown, headers?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
@@ -183,5 +183,14 @@ describe('GeminiProvider resilience', () => {
       expect(msg).not.toContain(secretKey);
       expect(msg).toContain('[REDACTED]');
     }
+  });
+});
+
+describe('isOverInlineLimit', () => {
+  it('returns false at or below the MB limit and true above it', () => {
+    const limitBytes = 14 * 1024 * 1024;
+    expect(isOverInlineLimit(limitBytes - 1, 14)).toBe(false);
+    expect(isOverInlineLimit(limitBytes, 14)).toBe(false);
+    expect(isOverInlineLimit(limitBytes + 1, 14)).toBe(true);
   });
 });

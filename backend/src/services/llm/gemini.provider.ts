@@ -94,7 +94,25 @@ function getRetryDelayMs(
   return backoff + jitter;
 }
 
-function mapHttpError(status: number, detail: string): ApiError {
+export function isOverInlineLimit(bytes: number, maxMb: number): boolean {
+  return bytes > maxMb * 1024 * 1024;
+}
+
+function mapHttpError(
+  status: number,
+  detail: string,
+  inlineMaxMb: number
+): ApiError {
+  if (
+    status === 413 ||
+    (status === 400 && /size|request size|payload/i.test(detail))
+  ) {
+    return new ApiError(
+      413,
+      'FILE_TOO_LARGE_FOR_AI',
+      `This file is too large for AI extraction. Please compress it below ${inlineMaxMb} MB and try again.`
+    );
+  }
   const suffix = detail ? `: ${detail}` : '';
   if (status === 404) {
     return new ApiError(
@@ -144,6 +162,8 @@ export interface GeminiProviderDeps {
   apiKey?: string;
   model?: string;
   fallbackModel?: string;
+  inlineMaxMb?: number;
+  extractionTimeoutMs?: number;
 }
 
 export class GeminiProvider implements LlmProvider {
@@ -154,6 +174,8 @@ export class GeminiProvider implements LlmProvider {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly fallbackModel: string;
+  private readonly inlineMaxMb: number;
+  private readonly extractionTimeoutMs: number;
 
   constructor(deps: GeminiProviderDeps = {}) {
     this.fetchImpl = deps.fetchImpl ?? fetch;
@@ -162,11 +184,15 @@ export class GeminiProvider implements LlmProvider {
     this.apiKey = deps.apiKey ?? env.GEMINI_API_KEY;
     this.model = deps.model ?? env.GEMINI_MODEL;
     this.fallbackModel = deps.fallbackModel ?? env.GEMINI_FALLBACK_MODEL;
+    this.inlineMaxMb = deps.inlineMaxMb ?? env.GEMINI_INLINE_MAX_MB;
+    this.extractionTimeoutMs =
+      deps.extractionTimeoutMs ?? env.GEMINI_EXTRACTION_TIMEOUT_MS;
   }
 
   private async requestWithModel(
     model: string,
-    body: string
+    body: string,
+    timeoutMs: number
   ): Promise<string> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
@@ -174,7 +200,7 @@ export class GeminiProvider implements LlmProvider {
 
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
         const response = await this.fetchImpl(url, {
@@ -196,14 +222,22 @@ export class GeminiProvider implements LlmProvider {
             continue;
           }
           const detail = await extractGoogleErrorMessage(response, this.apiKey);
-          const apiErr = mapHttpError(response.status, detail);
+          const apiErr = mapHttpError(
+            response.status,
+            detail,
+            this.inlineMaxMb
+          );
           console.error(`[GeminiProvider] ${apiErr.code}: ${apiErr.message}`);
           throw apiErr;
         }
 
         if (!response.ok) {
           const detail = await extractGoogleErrorMessage(response, this.apiKey);
-          const apiErr = mapHttpError(response.status, detail);
+          const apiErr = mapHttpError(
+            response.status,
+            detail,
+            this.inlineMaxMb
+          );
           console.error(`[GeminiProvider] ${apiErr.code}: ${apiErr.message}`);
           throw apiErr;
         }
@@ -244,7 +278,8 @@ export class GeminiProvider implements LlmProvider {
 
   private async requestGenerateContent(
     systemInstruction: string,
-    userParts: GeminiPart[]
+    userParts: GeminiPart[],
+    timeoutMs = REQUEST_TIMEOUT_MS
   ): Promise<string> {
     const body = JSON.stringify({
       systemInstruction: {
@@ -263,7 +298,7 @@ export class GeminiProvider implements LlmProvider {
     });
 
     try {
-      return await this.requestWithModel(this.model, body);
+      return await this.requestWithModel(this.model, body, timeoutMs);
     } catch (err) {
       const shouldFallback =
         Boolean(this.fallbackModel) &&
@@ -276,7 +311,7 @@ export class GeminiProvider implements LlmProvider {
         console.error(
           `[GeminiProvider] Falling back to model ${this.fallbackModel} after ${err.code}`
         );
-        return await this.requestWithModel(this.fallbackModel, body);
+        return await this.requestWithModel(this.fallbackModel, body, timeoutMs);
       }
       throw err;
     }
@@ -285,12 +320,14 @@ export class GeminiProvider implements LlmProvider {
   private async callStructured<T>(
     systemInstruction: string,
     userParts: GeminiPart[],
-    schema: z.ZodType<T, z.ZodTypeDef, unknown>
+    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+    timeoutMs = REQUEST_TIMEOUT_MS
   ): Promise<T> {
     for (let parseAttempt = 0; parseAttempt < 2; parseAttempt++) {
       const rawText = await this.requestGenerateContent(
         systemInstruction,
-        userParts
+        userParts,
+        timeoutMs
       );
       const cleaned = stripCodeFences(rawText);
 
@@ -316,6 +353,14 @@ export class GeminiProvider implements LlmProvider {
     buffer: Buffer;
     mimeType: string;
   }): Promise<ExtractedInvoice> {
+    if (isOverInlineLimit(file.buffer.length, this.inlineMaxMb)) {
+      throw new ApiError(
+        413,
+        'FILE_TOO_LARGE_FOR_AI',
+        `This file is too large for AI extraction. Please compress it below ${this.inlineMaxMb} MB and try again.`
+      );
+    }
+
     const systemInstruction =
       'You extract structured commercial invoice data. ' +
       'Extract only what is visibly present in the document. Use null for anything missing or illegible. ' +
@@ -337,7 +382,8 @@ export class GeminiProvider implements LlmProvider {
           },
         },
       ],
-      extractedInvoiceSchema
+      extractedInvoiceSchema,
+      this.extractionTimeoutMs
     );
   }
 
