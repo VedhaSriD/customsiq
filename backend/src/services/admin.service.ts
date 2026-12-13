@@ -148,7 +148,7 @@ export async function deleteUser(targetUserId: string, adminUserId: string) {
   });
 
   await Promise.all([
-    DocumentModel.deleteMany({ user: target._id }),
+    DocumentModel.deleteMany({ owner: target._id }),
     User.deleteOne({ _id: target._id }),
   ]);
 
@@ -157,23 +157,23 @@ export async function deleteUser(targetUserId: string, adminUserId: string) {
 
 export async function listAllDocuments() {
   const docs = await DocumentModel.find()
-    .select('_id user originalFileName status lineItems createdAt updatedAt')
-    .populate('user', 'name email')
+    .select('_id owner originalFileName status lineItems createdAt updatedAt')
+    .populate('owner', 'name email')
     .sort({ createdAt: -1 })
     .limit(100)
     .lean();
 
   return docs.map((d) => {
     const owner = (d as unknown as {
-      user?: { _id?: { toString(): string }; name?: string; email?: string };
-    }).user ?? null;
+      owner?: { _id?: { toString(): string }; name?: string; email?: string };
+    }).owner ?? null;
     return {
       id: d._id.toString(),
       originalFileName: d.originalFileName,
       status: d.status,
       itemCount: Array.isArray(d.lineItems) ? d.lineItems.length : 0,
-      ownerEmail: owner?.email ?? 'unknown',
-      ownerName: owner?.name ?? 'Unknown',
+      ownerEmail: owner?.email ?? 'deleted user',
+      ownerName: owner?.name ?? 'Deleted User',
       createdAt: d.createdAt,
       updatedAt: d.updatedAt,
     };
