@@ -7,6 +7,7 @@ export interface IUser extends MongooseDocument {
   email: string;
   passwordHash: string;
   role: UserRole;
+  disabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,6 +37,10 @@ const userSchema = new Schema<IUser>(
       enum: ['user', 'admin'],
       default: 'user',
       required: true,
+    },
+    disabled: {
+      type: Boolean,
+      default: false,
     },
   },
   {

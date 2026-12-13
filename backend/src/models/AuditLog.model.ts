@@ -7,7 +7,11 @@ export type AuditAction =
   | 'ITEM_APPROVED'
   | 'ITEM_RESET'
   | 'EXPORTED'
-  | 'SKU_CLASSIFIED';
+  | 'SKU_CLASSIFIED'
+  | 'ADMIN_USER_UPDATED'
+  | 'ADMIN_USER_DELETED'
+  | 'ADMIN_DOCUMENT_DELETED'
+  | 'ADMIN_TARIFF_UPDATED';
 
 export interface IAuditLog extends MongooseDocument {
   document: Types.ObjectId | null;

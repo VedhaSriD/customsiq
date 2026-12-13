@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "seed": "tsx src/scripts/seed-tariff.ts",
+    "seed:admin": "tsx src/scripts/seed-admin.ts",
     "eval": "tsx src/scripts/eval.ts",
     "smoke": "tsx src/scripts/smoke.ts",
     "test": "vitest run",

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import adminRoutes from './admin.routes';
 import authRoutes from './auth.routes';
 import batchRoutes from './batch.routes';
 import classificationRoutes from './classification.routes';
@@ -20,6 +21,7 @@ router.get('/health', (_req, res) => {
 });
 
 router.use('/auth', authRoutes);
+router.use('/admin', adminRoutes);
 router.use('/documents', documentRoutes);
 router.use('/documents', classificationRoutes);
 router.use('/documents', exportRoutes);

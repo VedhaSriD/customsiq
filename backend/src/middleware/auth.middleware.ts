@@ -33,9 +33,12 @@ export const requireAuth = asyncHandler(
       throw new ApiError(401, 'INVALID_TOKEN', 'Invalid authentication token payload');
     }
 
-    const user = await User.findById(payload.sub).select('_id name email role');
+    const user = await User.findById(payload.sub).select('_id name email role disabled');
     if (!user) {
       throw new ApiError(401, 'UNAUTHORIZED', 'User account no longer exists');
+    }
+    if (user.disabled) {
+      throw new ApiError(403, 'ACCOUNT_DISABLED', 'Your account has been disabled');
     }
 
     req.user = {

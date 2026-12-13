@@ -84,6 +84,9 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   if (!matches) {
     throw new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
   }
+  if (user.disabled) {
+    throw new ApiError(403, 'ACCOUNT_DISABLED', 'Your account has been disabled');
+  }
 
   const token = signAccessToken(user._id.toString(), user.role);
 

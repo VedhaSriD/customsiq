@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
+  Shield,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
@@ -45,7 +46,12 @@ export function Sidebar() {
         </div>
 
         <nav className="space-y-1 px-3 py-4">
-          {NAV_ITEMS.map((item) => {
+          {[
+            ...NAV_ITEMS,
+            ...(user?.role === 'admin'
+              ? [{ href: '/admin', label: 'Admin', icon: Shield }]
+              : []),
+          ].map((item) => {
             const Icon = item.icon;
             const active =
               pathname === item.href ||
