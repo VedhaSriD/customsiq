@@ -98,9 +98,6 @@ export async function toggleUserDisabled(
     }
   }
 
-  target.disabled = nextDisabled;
-  await target.save();
-
   await logAudit({
     user: adminUserId,
     action: 'ADMIN_USER_UPDATED',
@@ -110,6 +107,9 @@ export async function toggleUserDisabled(
       disabled: nextDisabled,
     },
   });
+
+  target.disabled = nextDisabled;
+  await target.save();
 
   return {
     id: target._id.toString(),
@@ -141,32 +141,32 @@ export async function deleteUser(targetUserId: string, adminUserId: string) {
     }
   }
 
-  await Promise.all([
-    DocumentModel.deleteMany({ userId: target._id }),
-    User.deleteOne({ _id: target._id }),
-  ]);
-
   await logAudit({
     user: adminUserId,
     action: 'ADMIN_USER_DELETED',
     meta: { targetUserId, targetEmail: target.email },
   });
 
+  await Promise.all([
+    DocumentModel.deleteMany({ user: target._id }),
+    User.deleteOne({ _id: target._id }),
+  ]);
+
   return { deletedUserId: targetUserId };
 }
 
 export async function listAllDocuments() {
   const docs = await DocumentModel.find()
-    .select('_id userId originalFileName status lineItems createdAt updatedAt')
-    .populate('userId', 'name email')
+    .select('_id user originalFileName status lineItems createdAt updatedAt')
+    .populate('user', 'name email')
     .sort({ createdAt: -1 })
     .limit(100)
     .lean();
 
   return docs.map((d) => {
     const owner = (d as unknown as {
-      userId?: { _id?: { toString(): string }; name?: string; email?: string };
-    }).userId ?? null;
+      user?: { _id?: { toString(): string }; name?: string; email?: string };
+    }).user ?? null;
     return {
       id: d._id.toString(),
       originalFileName: d.originalFileName,
